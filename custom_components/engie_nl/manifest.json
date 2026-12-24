@@ -1,6 +1,9 @@
 {
   "domain": "engie_nl",
   "name": "ENGIE Energie NL",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@abovecolin"
   ],
@@ -13,5 +16,5 @@
   "requirements": [
     "engie-nl==0.2.2"
   ],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

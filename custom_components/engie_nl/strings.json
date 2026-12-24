@@ -145,6 +145,18 @@
       },
       "energy_label": {
         "name": "Energy label"
+      },
+      "cheapest_block_1h": {
+        "name": "Cheapest 1 hour"
+      },
+      "cheapest_block_2h": {
+        "name": "Cheapest 2 hours"
+      },
+      "cheapest_block_3h": {
+        "name": "Cheapest 3 hours"
+      },
+      "cheapest_block_4h": {
+        "name": "Cheapest 4 hours"
       }
     },
     "binary_sensor": {
@@ -159,6 +171,14 @@
       },
       "outage": {
         "name": "Outage"
+      },
+      "electricity_cheap_now": {
+        "name": "Electricity cheap now"
+      }
+    },
+    "calendar": {
+      "happy_hours": {
+        "name": "Happy Hours"
       }
     }
   }

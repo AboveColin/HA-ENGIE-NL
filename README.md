@@ -42,6 +42,39 @@ One device per connection (EAN) and one for the account.
 | Account | Outage | on/off | ENGIE has posted a message |
 | Account | Outage messages, Documents, Monthly reports, Energy label | | diagnostic |
 | Account | Day-ahead electricity / gas price | EUR/kWh, EUR/m3 | only when enabled in options |
+| Account | Cheapest 1, 2, 3 and 4 hours | time | start of the cheapest consecutive hours for electricity, with the end and the average price as attributes; only with day-ahead prices enabled |
+| Account | Electricity cheap now | on/off | on in the six cheapest hours of the day; only with day-ahead prices enabled |
+| Account | Happy Hours | calendar | the Happy Hours ENGIE announced; disabled when your contract does not have them |
+
+### Hourly usage in the Energy dashboard
+
+ENGIE has your usage per hour, one day later. The integration writes it to the
+statistics of Home Assistant, on the hour it belongs to. The first time it also
+fetches up to 180 days of history.
+
+1. Go to **Settings > Dashboards > Energy**.
+2. Under **Electricity grid**, select **Add consumption** and choose **ENGIE
+   Elektriciteit ... consumption**. With solar panels, add **ENGIE Elektriciteit
+   ... return** as return to grid.
+3. Under **Gas consumption**, choose **ENGIE Gas ... consumption**.
+
+Do not add the meter readings as well, or your usage counts twice.
+
+### The cheapest hours
+
+The cheapest hours are chosen over the whole day and stay the same during the
+day. When they are over, the sensor shows tomorrow's, as soon as ENGIE has
+published those prices. To start a device at that time:
+
+```yaml
+triggers:
+  - trigger: time
+    at: sensor.engie_k01234567_cheapest_3_hours
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.dishwasher
+```
 
 ### Before a contract starts
 

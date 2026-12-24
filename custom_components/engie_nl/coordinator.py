@@ -50,6 +50,7 @@ from .const import (
     ELECTRICITY_KINDS,
     GAS_KINDS,
     HOURLY_USAGE_DAYS,
+    USAGE_HISTORY_DAYS,
     MIN_SCAN_INTERVAL_MINUTES,
     READINGS_DAYS,
     TARIFF_WINDOW_DAYS,
@@ -213,7 +214,7 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
                 )
             )
         if self.include_day_ahead:
-            reads.append(("day_ahead_E", self.client.get_day_ahead_prices(EnergyType.ELECTRICITY)))
+            reads.append(("day_ahead_E", self._get_electricity_prices(today)))
             reads.append(("day_ahead_G", self._get_gas_prices(today)))
 
         # Reads that name an EAN. ENGIE answers 400 "not-owned" for a connection
@@ -230,7 +231,7 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
                             eans, start=today - timedelta(days=CONSUMPTION_DAYS), end=today
                         ),
                     ),
-                    ("hourly_usage", self.client.meter.p4_readings(_hourly_usage_query(eans, today))),
+                    ("hourly_usage", self.client.meter.p4_readings(_hourly_usage_query(eans, _first_usage_day(today), today))),
                     (
                         "meterstands",
                         self.client.get_meter_readings(
@@ -266,6 +267,19 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
             _store(data, name, result)
         return data
 
+    async def async_fetch_usage_history(self, ean: str) -> UsageData | None:
+        """Read the older hourly usage of one connection."""
+        today = dt_util.now().date()
+        start = today - timedelta(days=USAGE_HISTORY_DAYS)
+        rows = await self.client.meter.p4_readings(_hourly_usage_query([ean], start, today))
+        return next((row.data for row in rows if row.ean == ean), None)
+
+    def _get_electricity_prices(self, today: date) -> Any:
+        """Ask for today and tomorrow. ENGIE stops at the start of ``end``."""
+        return self.client.get_day_ahead_prices(
+            EnergyType.ELECTRICITY, start=today, end=today + timedelta(days=2)
+        )
+
     def _get_gas_prices(self, today: date) -> Any:
         """Ask for the gas prices that cover today from midnight to midnight.
 
@@ -279,11 +293,15 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
         )
 
 
-def _hourly_usage_query(eans: list[str], today: date) -> list[dict[str, str]]:
+def _first_usage_day(today: date) -> date:
+    """The start of this month, or a week ago in the first week of a month."""
+    return min(today.replace(day=1), today - timedelta(days=HOURLY_USAGE_DAYS))
+
+
+def _hourly_usage_query(eans: list[str], start: date, end: date) -> list[dict[str, str]]:
     """The body of ``POST /api/v1/readings``, which only accepts d-m-Y dates."""
-    start = today - timedelta(days=HOURLY_USAGE_DAYS)
     return [
-        {"ean": ean, "start_date": f"{start:%d-%m-%Y}", "end_date": f"{today:%d-%m-%Y}"}
+        {"ean": ean, "start_date": f"{start:%d-%m-%Y}", "end_date": f"{end:%d-%m-%Y}"}
         for ean in eans
     ]
 
