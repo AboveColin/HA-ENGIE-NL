@@ -216,7 +216,8 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
                     (
                         "tariffs",
                         self.client.tariffs.get(
-                            eans, start=today, end=today + timedelta(days=TARIFF_WINDOW_DAYS)
+                            # The cost of each hour needs the rates of the whole window.
+                            eans, start=_first_usage_day(today), end=today + timedelta(days=TARIFF_WINDOW_DAYS)
                         ),
                     ),
                 ]
@@ -246,6 +247,28 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
         start = today - timedelta(days=USAGE_HISTORY_DAYS)
         rows = await self.client.meter.p4_readings(_hourly_usage_query([ean], start, today))
         return next((row.data for row in rows if row.ean == ean), None)
+
+    async def async_fetch_tariff_history(self, ean_data: EanData) -> list[MGWTariff]:
+        """Read the rates of one connection for the older hourly usage."""
+        today = dt_util.now().date()
+        start = today - timedelta(days=USAGE_HISTORY_DAYS)
+        result = await self.client.tariffs.get([ean_data.point.ean], start=start, end=today)
+        return [] if result is None else [e for e in result.tariffs if e.ean == ean_data.point.ean]
+
+    async def async_fetch_market_prices(
+        self, ean_data: EanData, first: datetime, last: datetime
+    ) -> list[DayAheadPrice]:
+        """Read the day-ahead prices that cover a period.
+
+        A gas price starts at 06:00 the day before, and ENGIE leaves out a price
+        that ends after ``end``.
+        """
+        energy_type = EnergyType.GAS if ean_data.energy == "gas" else EnergyType.ELECTRICITY
+        return await self.client.get_day_ahead_prices(
+            energy_type,
+            start=dt_util.as_local(first).date() - timedelta(days=1),
+            end=dt_util.as_local(last).date() + timedelta(days=2),
+        )
 
     def _get_electricity_prices(self, today: date) -> Any:
         """Ask for today and tomorrow. ENGIE stops at the start of ``end``."""

@@ -21,6 +21,9 @@ from engie_nl.generated import MGWTariff
 # a part of it. ENGIE sends it for the time that netting exists.
 AFTER_NETTING_ID = "E_Netto_Teruglevering"
 
+# The supply rate of a contract with fixed rates.
+SUPPLY_IDS = ("E_Totaal_Tarief_Levering", "G_Totaal_Tarief_Levering")
+
 
 @dataclass
 class TariffView:
@@ -57,6 +60,21 @@ def tariff_view(entries: list[MGWTariff], now: datetime, has_single_tariff: bool
         standing_charge=_charge_per_day(usage, now),
         entries=entries,
     )
+
+
+def usage_rate(
+    entries: list[MGWTariff], moment: datetime, *, is_peak: bool, has_single_tariff: bool
+) -> float | None:
+    """What one kWh or m3 costs at a moment, without the price of a dynamic contract."""
+    usage = [e for e in entries if _applies_at(e, moment) and _word(e.use_for_feed_in) != "YES"]
+    if has_single_tariff:
+        return _rate_per_unit(usage, ("SINGLE", "PEAK"))
+    return _rate_per_unit(usage, ("PEAK", "SINGLE") if is_peak else ("OFFPEAK", "SINGLE"))
+
+
+def has_supply_rate(entries: list[MGWTariff], moment: datetime) -> bool:
+    """Whether the contract has a fixed supply rate at a moment."""
+    return any(entry.id in SUPPLY_IDS and _applies_at(entry, moment) for entry in entries)
 
 
 def _word(value: object) -> str:

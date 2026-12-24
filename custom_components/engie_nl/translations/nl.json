@@ -1,0 +1,185 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Inloggen bij Mijn ENGIE",
+        "description": "Vul het e-mailadres en het wachtwoord in dat je voor de ENGIE-app of mijn.engie.nl gebruikt. ENGIE mailt je daarna een eenmalige code. Je wachtwoord wordt alleen gebruikt om in te loggen en wordt niet opgeslagen.",
+        "data": {
+          "username": "E-mailadres",
+          "password": "Wachtwoord"
+        }
+      },
+      "email_code": {
+        "title": "Vul de code in die ENGIE je heeft gemaild",
+        "description": "ENGIE heeft een eenmalige code gestuurd naar het e-mailadres van je account. De code verloopt na een paar minuten. Is hij verlopen, begin dan opnieuw met instellen om een nieuwe te krijgen.",
+        "data": {
+          "code": "Code uit de e-mail"
+        }
+      },
+      "browser": {
+        "title": "Rond het inloggen af in je browser",
+        "description": "Je account heeft een extra controle nodig die alleen in de browser kan.\n\n1. Open deze link en log in:\n\n{url}\n\n2. Na het inloggen probeert de browser een pagina te openen die begint met `engie://login/okta/callback?code=`. Dat mislukt. Kopieer het hele adres uit de adresbalk (of van de foutpagina) en plak het hieronder.",
+        "data": {
+          "callback_url": "Adres na het inloggen"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen bij Mijn ENGIE",
+        "description": "De opgeslagen sessie van {username} is verlopen. Vul je wachtwoord in om een nieuwe te starten.",
+        "data": {
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "ENGIE accepteert dit e-mailadres of wachtwoord niet.",
+      "invalid_callback": "In dat adres staat geen geldige code. Begin opnieuw met de link hierboven en kopieer het volledige adres.",
+      "cannot_connect": "De servers van ENGIE zijn niet bereikbaar. Probeer het zo nog eens.",
+      "unknown": "Er ging iets mis. Probeer het opnieuw.",
+      "invalid_code": "Die code is niet geaccepteerd. Misschien is hij verlopen. Begin opnieuw met instellen om een nieuwe te krijgen.",
+      "no_customer_id": "Het inloggen lukte, maar ENGIE gaf geen klantnummer terug. Daardoor is dit account niet van een ander te onderscheiden. Meld dit alsjeblieft."
+    },
+    "abort": {
+      "already_configured": "Dit ENGIE-account is al ingesteld.",
+      "wrong_account": "Deze inloggegevens horen bij een ander ENGIE-klantnummer.",
+      "reauth_successful": "Je bent opnieuw ingelogd bij ENGIE."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties voor ENGIE",
+        "data": {
+          "scan_interval_minutes": "Tijd tussen updates (minuten)",
+          "include_day_ahead": "Lees ook de day-aheadprijzen"
+        },
+        "data_description": {
+          "scan_interval_minutes": "ENGIE krijgt één keer per dag gegevens van de slimme meter, dus elk uur is ruim voldoende.",
+          "include_day_ahead": "De stroomprijs per uur en de gasprijs per dag van een dynamisch contract. Alleen nuttig met een dynamisch contract van ENGIE."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "reading_normal": {
+        "name": "Meterstand normaal"
+      },
+      "reading_low": {
+        "name": "Meterstand dal"
+      },
+      "reading_return_normal": {
+        "name": "Meterstand teruglevering normaal"
+      },
+      "reading_return_low": {
+        "name": "Meterstand teruglevering dal"
+      },
+      "consumption_last_day": {
+        "name": "Verbruik laatste dag"
+      },
+      "consumption_this_month": {
+        "name": "Verbruik deze maand"
+      },
+      "return_last_day": {
+        "name": "Teruglevering laatste dag"
+      },
+      "return_this_month": {
+        "name": "Teruglevering deze maand"
+      },
+      "reading_gas": {
+        "name": "Meterstand"
+      },
+      "last_reading_date": {
+        "name": "Datum laatste meterstand"
+      },
+      "prepayment_current": {
+        "name": "Termijnbedrag"
+      },
+      "prepayment_advice": {
+        "name": "Advies termijnbedrag"
+      },
+      "estimated_year_total": {
+        "name": "Geschat jaarbedrag"
+      },
+      "open_amount": {
+        "name": "Openstaand bedrag"
+      },
+      "last_transaction": {
+        "name": "Laatste transactie"
+      },
+      "day_ahead_electricity": {
+        "name": "Day-aheadprijs stroom"
+      },
+      "day_ahead_gas": {
+        "name": "Day-aheadprijs gas"
+      },
+      "tariff_normal": {
+        "name": "Tarief"
+      },
+      "tariff_low": {
+        "name": "Tarief dal"
+      },
+      "tariff_feed_in": {
+        "name": "Teruglevertarief"
+      },
+      "tariff_gas": {
+        "name": "Tarief"
+      },
+      "standing_charge": {
+        "name": "Vaste kosten"
+      },
+      "product": {
+        "name": "Product"
+      },
+      "welcome_message": {
+        "name": "Bericht van de dag"
+      },
+      "outages": {
+        "name": "Storingsberichten"
+      },
+      "documents": {
+        "name": "Documenten"
+      },
+      "monthly_reports": {
+        "name": "Maandrapporten"
+      },
+      "energy_label": {
+        "name": "Energielabel"
+      },
+      "cheapest_block_1h": {
+        "name": "Goedkoopste uur"
+      },
+      "cheapest_block_2h": {
+        "name": "Goedkoopste 2 uur"
+      },
+      "cheapest_block_3h": {
+        "name": "Goedkoopste 3 uur"
+      },
+      "cheapest_block_4h": {
+        "name": "Goedkoopste 4 uur"
+      }
+    },
+    "binary_sensor": {
+      "delivering": {
+        "name": "Levering actief"
+      },
+      "smart_meter": {
+        "name": "Slimme meter"
+      },
+      "data_mandate": {
+        "name": "Toestemming meterdata"
+      },
+      "outage": {
+        "name": "Storing"
+      },
+      "electricity_cheap_now": {
+        "name": "Stroom nu goedkoop"
+      }
+    },
+    "calendar": {
+      "happy_hours": {
+        "name": "Happy Hours"
+      }
+    }
+  }
+}

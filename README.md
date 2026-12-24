@@ -60,6 +60,20 @@ fetches up to 180 days of history.
 
 Do not add the meter readings as well, or your usage counts twice.
 
+The integration also writes what each of those hours cost. To see it, choose
+**Use an entity tracking the total costs** in the same dialog, and select
+**ENGIE Elektriciteit ... cost** or **ENGIE Gas ... cost**.
+
+- An hour costs its usage times the tariff of that hour: supply and energy tax,
+  VAT included. The fixed daily charges are not in it, so the total is lower
+  than your bill. The Standing charge sensor shows those.
+- On a dynamic contract the market price of the hour is added. This has not
+  been compared with a real dynamic contract yet.
+- An hour without a known price gets no cost, instead of a cost that is too low.
+- There is no compensation for return yet. While feed-in is netted (salderen),
+  what a kWh is worth depends on your usage over the whole year. Netting ends on
+  1 January 2027.
+
 ### The cheapest hours
 
 The cheapest hours are chosen over the whole day and stay the same during the
