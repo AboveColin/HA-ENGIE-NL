@@ -9,14 +9,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.engie_nl import system_health
 from custom_components.engie_nl.const import DOMAIN
 
 
 async def _get_info(hass: HomeAssistant) -> dict:
-    """Run the registered system health callback."""
-    from homeassistant.components.system_health import DOMAIN as SH_DOMAIN  # noqa: PLC0415
-
-    return await hass.data[SH_DOMAIN][DOMAIN].info_callback(hass)
+    """Run the callback the integration registers with system health."""
+    registration = MagicMock()
+    system_health.async_register(hass, registration)
+    (info_callback,) = registration.async_register_info.call_args.args
+    return await info_callback(hass)
 
 
 async def test_nothing_configured_still_reports_both_hosts(

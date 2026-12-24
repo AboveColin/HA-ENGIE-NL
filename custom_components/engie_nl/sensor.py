@@ -1,8 +1,9 @@
 """Sensors for the ENGIE Energie NL integration.
 
 Per metering point: cumulative meter readings per register (kWh or m3,
-``total_increasing``, so the Energy dashboard can use them), the most recent
-day's consumption and return, and the date of the latest reading.
+``total_increasing``, so the Energy dashboard can use them), the consumption and
+return of the last full day and of the current month, and the date of the latest
+reading.
 
 Per metering point also: the contract's own rates and standing charge, and
 which product supplies it from when.
@@ -34,6 +35,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from engie_nl import Consumption, DayAheadPrice, Register, TransactionStatus
+from engie_nl.generated import Usage
 
 from . import EngieConfigEntry
 from .coordinator import EanData, EngieCoordinator, EngieData, TariffView
@@ -92,20 +94,82 @@ def latest_reading_date(data: EanData) -> date | None:
     return max(days) if days else None
 
 
-def last_day(data: EanData) -> Consumption | None:
-    """The most recent day with a consumption value; P4 lags, so not always yesterday."""
+def this_month(data: EanData) -> Consumption | None:
+    """The total of the current month so far.
+
+    ``/consumptions`` has one row per month, dated on the first. An account can
+    also get estimated rows for months that are still to come.
+    """
     if data.consumptions is None:
         return None
-    rows = [c for c in data.consumptions.data if c.day is not None and c.total is not None]
-    return max(rows, key=lambda c: c.day or date.min) if rows else None
+    today = dt_util.now().date()
+    return next(
+        (
+            row for row in data.consumptions.data
+            if row.day is not None and (row.day.year, row.day.month) == (today.year, today.month)
+        ),
+        None,
+    )
 
 
-def _day_attrs(data: EanData) -> dict[str, Any]:
-    row = last_day(data)
+@dataclass(frozen=True)
+class DayUsage:
+    """The usage or return of one full day, split by the peak flag."""
+
+    day: date
+    normal: float
+    low: float
+    is_estimated: bool
+
+    @property
+    def total(self) -> float:
+        """Both parts together."""
+        return round(self.normal + self.low, 3)
+
+
+def last_full_day(data: EanData, direction: str) -> DayUsage | None:
+    """Add up the newest day whose last hour the smart meter has reported."""
+    if data.hourly_usage is None:
+        return None
+    hours = data.hourly_usage.usage if direction == "consumption" else data.hourly_usage.return_
+    hours_by_day: dict[date, list[Usage]] = {}
+    for hour in hours:
+        if hour.start_date is not None and hour.value is not None:
+            hours_by_day.setdefault(hour.start_date.date(), []).append(hour)
+    full_days = [day for day, rows in hours_by_day.items() if any(r.start_date.hour == 23 for r in rows)]
+    if not full_days:
+        return None
+    day = max(full_days)
+    # Electricity comes in Wh, gas in m3.
+    divisor = 1000 if (data.hourly_usage.unit or "").lower() == "wh" else 1
+
+    def total_of(peak: bool) -> float:
+        return round(sum(r.value for r in hours_by_day[day] if bool(r.peak) is peak) / divisor, 3)
+
+    return DayUsage(
+        day=day,
+        normal=total_of(True),
+        low=total_of(False),
+        is_estimated=any(r.raw.get("is_estimated") is True for r in hours_by_day[day]),
+    )
+
+
+def _day_attrs(data: EanData, direction: str) -> dict[str, Any]:
+    usage = last_full_day(data, direction)
+    if usage is None:
+        return {}
+    attrs: dict[str, Any] = {"date": usage.day.isoformat(), "is_estimated": usage.is_estimated}
+    if data.energy == "electricity":
+        attrs |= {"normal": usage.normal, "low": usage.low}
+    return attrs
+
+
+def _month_attrs(data: EanData) -> dict[str, Any]:
+    row = this_month(data)
     if row is None:
         return {"error": data.consumptions.error if data.consumptions else None}
     return {
-        "date": row.day.isoformat() if row.day else None,
+        "month": row.day.isoformat()[:7] if row.day else None,
         "normal": row.normal,
         "low": row.low,
         "return_normal": row.return_normal,
@@ -209,12 +273,22 @@ EAN_SENSORS: tuple[EanSensorDescription, ...] = (
     EanSensorDescription(
         key="consumption_last_day", translation_key="consumption_last_day", energy="electricity",
         device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=_KWH,
-        value_fn=lambda d: (row.total if (row := last_day(d)) else None), attr_fn=_day_attrs,
+        value_fn=lambda d: (day.total if (day := last_full_day(d, "consumption")) else None), attr_fn=lambda d: _day_attrs(d, "consumption"),
+    ),
+    EanSensorDescription(
+        key="consumption_this_month", translation_key="consumption_this_month", energy="electricity",
+        device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=_KWH,
+        value_fn=lambda d: (row.total if (row := this_month(d)) else None), attr_fn=_month_attrs,
     ),
     EanSensorDescription(
         key="return_last_day", translation_key="return_last_day", energy="electricity",
         device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=_KWH,
-        value_fn=lambda d: (row.total_return if (row := last_day(d)) else None), attr_fn=_day_attrs,
+        value_fn=lambda d: (day.total if (day := last_full_day(d, "return")) else None), attr_fn=lambda d: _day_attrs(d, "return"),
+    ),
+    EanSensorDescription(
+        key="return_this_month", translation_key="return_this_month", energy="electricity",
+        device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=_KWH,
+        value_fn=lambda d: (row.total_return if (row := this_month(d)) else None), attr_fn=_month_attrs,
     ),
     EanSensorDescription(
         key="reading_gas", translation_key="reading_gas", energy="gas",
@@ -224,7 +298,12 @@ EAN_SENSORS: tuple[EanSensorDescription, ...] = (
     EanSensorDescription(
         key="consumption_last_day_gas", translation_key="consumption_last_day", energy="gas",
         device_class=SensorDeviceClass.GAS, native_unit_of_measurement=_M3,
-        value_fn=lambda d: (row.total if (row := last_day(d)) else None), attr_fn=_day_attrs,
+        value_fn=lambda d: (day.total if (day := last_full_day(d, "consumption")) else None), attr_fn=lambda d: _day_attrs(d, "consumption"),
+    ),
+    EanSensorDescription(
+        key="consumption_this_month_gas", translation_key="consumption_this_month", energy="gas",
+        device_class=SensorDeviceClass.GAS, native_unit_of_measurement=_M3,
+        value_fn=lambda d: (row.total if (row := this_month(d)) else None), attr_fn=_month_attrs,
     ),
     EanSensorDescription(
         key="last_reading_date", translation_key="last_reading_date", energy="any",

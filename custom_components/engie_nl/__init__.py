@@ -52,7 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> boo
     # The metering-point devices point at the account with via_device, and HA
     # requires the target to exist before the first entity references it.
     customer_id = coordinator.data.user.customer_id or entry.entry_id
-    dr.async_get(hass).async_get_or_create(
+    account_device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, f"account_{customer_id}")},
         name=f"ENGIE {customer_id}",
@@ -60,15 +60,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> boo
         model="Mijn ENGIE account",
         configuration_url="https://mijn.engie.nl",
     )
+    coordinator.account_device_id = account_device.id
 
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: EngieConfigEntry) -> None:
-    """Options changed: rebuild the coordinator with the new interval and extras."""
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_entry_updated(hass: HomeAssistant, entry: EngieConfigEntry) -> None:
+    """Rebuild the coordinator when the options changed.
+
+    Home Assistant also calls this when a refreshed token is saved, about once
+    an hour. The running client already holds that token, and a reload would
+    make every sensor unavailable for a moment.
+    """
+    if dict(entry.options) != entry.runtime_data.options_in_use:
+        await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EngieConfigEntry) -> bool:

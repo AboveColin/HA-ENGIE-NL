@@ -14,6 +14,7 @@ from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from engie_nl import (
@@ -32,7 +33,7 @@ from engie_nl import (
     Transaction,
     User,
 )
-from engie_nl.generated import AddressMetaData, HappyHoursResponse, MGWTariffsResponse, WarmWelcomeResponse
+from engie_nl.generated import P4, AddressMetaData, HappyHoursResponse, MGWTariffsResponse, WarmWelcomeResponse
 
 from custom_components.engie_nl.const import CONF_CUSTOMER_ID, CONF_TOKENS, DOMAIN
 
@@ -87,17 +88,40 @@ def make_user() -> User:
     )
 
 
+def make_hourly_usage() -> list[P4]:
+    """Two full days, shaped like the live answer of 2026-12-24, and a day in progress."""
+
+    def hours(day: int, count: int, value: float) -> list[dict]:
+        return [
+            {"start_date": f"2026-09-{day:02d}T{hour:02d}:00:00+02:00", "peak": 7 <= hour < 23,
+             "value": value, "is_estimated": False}
+            for hour in range(count)
+        ]
+
+    return [
+        P4.from_api({"ean": EAN_E, "data": {
+            "type": "E", "unit": "Wh",
+            "usage": hours(5, 24, 100) + hours(6, 24, 250) + hours(7, 9, 900),
+            "return": hours(5, 24, 10) + hours(6, 24, 50) + hours(7, 9, 0)}}),
+        P4.from_api({"ean": EAN_G, "data": {
+            "type": "G", "unit": "m3",
+            "usage": hours(5, 24, 0.1) + hours(6, 24, 0.485) + hours(7, 9, 0.5), "return": []}}),
+    ]
+
+
 def make_consumptions() -> list[ConsumptionSeries]:
+    """One row per month, as measured live, plus an estimate for a later month."""
+
+    def row(day: date, normal: float, low: float | None = None, back: float | None = None) -> Consumption:
+        return Consumption(day=day, normal=normal, low=low, return_normal=back, return_low=None)
+
+    month = dt_util.now().date().replace(day=1)
+    later = month.replace(year=month.year + 1)
     return [
         ConsumptionSeries(
-            ean=EAN_E,
-            data=[
-                Consumption(day=date(2026, 9, 5), normal=4.0, low=3.0, return_normal=1.0, return_low=0.5),
-                Consumption(day=date(2026, 9, 6), normal=5.0, low=2.0, return_normal=2.0, return_low=0.0),
-            ],
-            error=None,
+            ean=EAN_E, data=[row(month, 95.0, 80.0, 12.0), row(later, 60.0, 50.0, 9.0)], error=None
         ),
-        ConsumptionSeries(ean=EAN_G, data=[Consumption(day=date(2026, 9, 6), normal=1.5, low=None, return_normal=None, return_low=None)], error=None),
+        ConsumptionSeries(ean=EAN_G, data=[row(month, 45.0), row(later, 15.0)], error=None),
     ]
 
 
@@ -170,6 +194,7 @@ def mock_client() -> Generator[MagicMock, None, None]:
     client = MagicMock()
     client.get_user = AsyncMock(return_value=make_user())
     client.get_consumptions = AsyncMock(return_value=make_consumptions())
+    client.meter.p4_readings = AsyncMock(return_value=make_hourly_usage())
     client.get_meter_readings = AsyncMock(return_value=make_readings())
     client.get_estimations = AsyncMock(return_value=make_estimations())
     client.get_transactions = AsyncMock(return_value=make_transactions())
