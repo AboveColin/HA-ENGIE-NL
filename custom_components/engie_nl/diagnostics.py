@@ -20,6 +20,8 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
+from engie_nl.generated import UsageData
+
 from . import EngieConfigEntry
 
 TO_REDACT = {
@@ -88,6 +90,19 @@ def _raw(obj: Any) -> Any:
     return raw if isinstance(raw, dict) else None
 
 
+def _hourly_usage_summary(hourly_usage: UsageData | None) -> dict[str, Any] | None:
+    """Say what was received without the values, which show when someone is home."""
+    if hourly_usage is None:
+        return None
+    hours = [hour.start_date for hour in hourly_usage.usage if hour.start_date is not None]
+    return {
+        "unit": hourly_usage.unit,
+        "usage_hours": len(hourly_usage.usage),
+        "return_hours": len(hourly_usage.return_),
+        "last_hour": max(hours).isoformat() if hours else None,
+    }
+
+
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EngieConfigEntry) -> dict[str, Any]:
     """Return the entry, the options, and this poll's raw gateway payloads, redacted."""
     coordinator = entry.runtime_data
@@ -107,6 +122,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EngieCo
                 "energy": ean.energy,
                 "point": _raw(ean.point),
                 "consumptions": _raw(ean.consumptions),
+                "hourly_usage": _hourly_usage_summary(ean.hourly_usage),
                 "readings": _raw(ean.readings),
                 "mandate": _raw(ean.mandate),
                 "tariffs": [_raw(t) for t in ean.tariffs.entries] if ean.tariffs else None,

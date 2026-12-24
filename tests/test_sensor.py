@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 import pytest
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from engie_nl import EngieApiError, EngieAuthError, TokenSet
+from engie_nl import DayAheadPrice, EnergyType, EngieApiError, EngieAuthError, TokenSet
 
 from custom_components.engie_nl.const import CONF_TOKENS, DOMAIN
 from custom_components.engie_nl.diagnostics import async_get_config_entry_diagnostics
@@ -31,11 +33,11 @@ async def test_entities_and_values(
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, config_entry.entry_id)
-    # electricity sensors: 4 readings + 2 last-day + date + 3 tariffs + standing
-    # charge + product = 12. Gas: reading + last-day + date + tariff + standing
-    # charge + product = 6. Account sensors with day-ahead off: 10. Binary: 3
-    # per EAN plus 1 on the account = 7. Total 35.
-    assert len(entries) == 35
+    # electricity sensors: 4 readings + 2 last-day + 2 this-month + date + 3 tariffs + standing
+    # charge + product = 14. Gas: reading + last-day + this-month + date + tariff + standing
+    # charge + product = 7. Account sensors with day-ahead off: 10. Binary: 3
+    # per EAN plus 1 on the account = 7. Total 38.
+    assert len(entries) == 38
 
     def state_of(unique_id: str) -> str:
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique_id)
@@ -48,11 +50,14 @@ async def test_entities_and_values(
     assert state_of(f"{EAN_E}_reading_low") == "9000"
     assert state_of(f"{EAN_E}_reading_return_normal") == "3000"
     assert state_of(f"{EAN_E}_reading_return_low") == "1000"
-    assert state_of(f"{EAN_E}_consumption_last_day") == "7.0"
-    assert state_of(f"{EAN_E}_return_last_day") == "2.0"
+    assert state_of(f"{EAN_E}_consumption_last_day") == "6.0"
+    assert state_of(f"{EAN_E}_return_last_day") == "1.2"
+    assert state_of(f"{EAN_E}_consumption_this_month") == "175.0"
+    assert state_of(f"{EAN_E}_return_this_month") == "12.0"
+    assert state_of(f"{EAN_G}_consumption_this_month_gas") == "45.0"
     assert state_of(f"{EAN_E}_last_reading_date") == "2026-09-07"
     assert state_of(f"{EAN_G}_reading_gas") == "700"
-    assert state_of(f"{EAN_G}_consumption_last_day_gas") == "1.5"
+    assert state_of(f"{EAN_G}_consumption_last_day_gas") == "11.64"
     assert state_of(f"account_{CUSTOMER}_prepayment_current") == "187.0"
     assert state_of(f"account_{CUSTOMER}_prepayment_advice") == "195.5"
     assert state_of(f"account_{CUSTOMER}_estimated_year_total") == "2244.0"
@@ -62,13 +67,16 @@ async def test_entities_and_values(
     entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{EAN_E}_consumption_last_day")
     attrs = hass.states.get(entity_id).attributes
     assert attrs["date"] == "2026-09-06"
-    assert attrs["normal"] == 5.0 and attrs["low"] == 2.0
+    assert attrs["normal"] == 4.0 and attrs["low"] == 2.0
 
-    devices = dr.async_get(hass)
-    e_device = devices.async_get_device(identifiers={(DOMAIN, EAN_E)})
-    assert e_device is not None and e_device.name == f"ENGIE Elektriciteit {EAN_E[-4:]}"
-    account = devices.async_get_device(identifiers={(DOMAIN, f"account_{CUSTOMER}")})
-    assert account is not None
+    devices = {
+        identifier: device
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), config_entry.entry_id)
+        for _, identifier in device.identifiers
+    }
+    e_device = devices[EAN_E]
+    assert e_device.name == f"ENGIE Elektriciteit {EAN_E[-4:]}"
+    account = devices[f"account_{CUSTOMER}"]
     assert e_device.via_device_id == account.id
 
     # One call per endpoint per poll, with every EAN in one request.
@@ -91,6 +99,51 @@ async def test_day_ahead_sensors_only_when_enabled(
     registry = er.async_get(hass)
     assert registry.async_get_entity_id("sensor", DOMAIN, f"account_{CUSTOMER}_day_ahead_electricity")
     assert mock_client.get_day_ahead_prices.await_count == 2
+
+
+async def test_gas_price_is_asked_for_with_a_window_that_holds_the_whole_gas_day(
+    hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock
+) -> None:
+    """The gateway leaves out a price that ends after the requested window (#4)."""
+
+    async def prices_within(energy_type, *, start=None, end=None):
+        if energy_type != EnergyType.GAS:
+            return []
+        first = dt_util.start_of_local_day() - timedelta(days=3)
+        gas_days = [first + timedelta(days=i, hours=6) for i in range(6)]
+        opened = dt_util.start_of_local_day(start or dt_util.now().date())
+        closed = dt_util.start_of_local_day(end or dt_util.now().date() + timedelta(days=1))
+        return [
+            DayAheadPrice(start=d, end=d + timedelta(days=1), price=1.63, price_ex=1.35, energy_type="GAS")
+            for d in gas_days if d >= opened and d + timedelta(days=1) <= closed
+        ]
+
+    mock_client.get_day_ahead_prices.side_effect = prices_within
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=CUSTOMER, title="x",
+        data={"username": "u", "customer_id": CUSTOMER, CONF_TOKENS: TokenSet("a", "r", 9_999_999_999.0).to_dict()},
+        options={"include_day_ahead": True},
+    )
+    await _setup(hass, entry)
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"account_{CUSTOMER}_day_ahead_gas")
+    assert hass.states.get(entity_id).state == "1.63"
+
+
+async def test_a_saved_token_does_not_reload_but_an_option_does(
+    hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+
+    new_tokens = TokenSet("a2", "r2", 9_999_999_999.0).to_dict()
+    hass.config_entries.async_update_entry(config_entry, data={**config_entry.data, CONF_TOKENS: new_tokens})
+    await hass.async_block_till_done()
+    assert config_entry.runtime_data is coordinator
+
+    hass.config_entries.async_update_entry(config_entry, options={"include_day_ahead": True})
+    await hass.async_block_till_done()
+    assert config_entry.runtime_data is not coordinator
+    assert config_entry.runtime_data.include_day_ahead is True
 
 
 async def test_extras_failure_keeps_energy_sensors(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -33,7 +33,13 @@ from engie_nl import (
     Transaction,
     User,
 )
-from engie_nl.generated import AddressMetaData, HappyHoursResponse, MGWTariff, WarmWelcomeResponse
+from engie_nl.generated import (
+    AddressMetaData,
+    HappyHoursResponse,
+    MGWTariff,
+    UsageData,
+    WarmWelcomeResponse,
+)
 
 from .const import (
     CONF_INCLUDE_DAY_AHEAD,
@@ -43,6 +49,7 @@ from .const import (
     DOMAIN,
     ELECTRICITY_KINDS,
     GAS_KINDS,
+    HOURLY_USAGE_DAYS,
     MIN_SCAN_INTERVAL_MINUTES,
     READINGS_DAYS,
     TARIFF_WINDOW_DAYS,
@@ -96,6 +103,7 @@ class EanData:
     point: MeteringPoint
     energy: str | None
     consumptions: ConsumptionSeries | None = None
+    hourly_usage: UsageData | None = None
     readings: MeterReadings | None = None
     tariffs: TariffView | None = None
     mandate: Mandate | None = None
@@ -152,6 +160,8 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
             config_entry=entry,
         )
         self.client = client
+        self.account_device_id = ""
+        self.options_in_use = dict(entry.options)
         self.include_day_ahead: bool = bool(entry.options.get(CONF_INCLUDE_DAY_AHEAD, False))
 
     async def _async_update_data(self) -> EngieData:
@@ -204,7 +214,7 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
             )
         if self.include_day_ahead:
             reads.append(("day_ahead_E", self.client.get_day_ahead_prices(EnergyType.ELECTRICITY)))
-            reads.append(("day_ahead_G", self.client.get_day_ahead_prices(EnergyType.GAS)))
+            reads.append(("day_ahead_G", self._get_gas_prices(today)))
 
         # Reads that name an EAN. ENGIE answers 400 "not-owned" for a connection
         # it does not supply yet, and the user record says so first in has_data,
@@ -220,6 +230,7 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
                             eans, start=today - timedelta(days=CONSUMPTION_DAYS), end=today
                         ),
                     ),
+                    ("hourly_usage", self.client.meter.p4_readings(_hourly_usage_query(eans, today))),
                     (
                         "meterstands",
                         self.client.get_meter_readings(
@@ -255,6 +266,27 @@ class EngieCoordinator(DataUpdateCoordinator[EngieData]):
             _store(data, name, result)
         return data
 
+    def _get_gas_prices(self, today: date) -> Any:
+        """Ask for the gas prices that cover today from midnight to midnight.
+
+        A gas price runs from 06:00 to 06:00, so yesterday's price applies until
+        06:00. The gateway leaves out a price that ends after ``end``: on
+        2026-12-24 a window up to tomorrow returned nothing, and one up to the
+        day after returned the price of today.
+        """
+        return self.client.get_day_ahead_prices(
+            EnergyType.GAS, start=today - timedelta(days=1), end=today + timedelta(days=2)
+        )
+
+
+def _hourly_usage_query(eans: list[str], today: date) -> list[dict[str, str]]:
+    """The body of ``POST /api/v1/readings``, which only accepts d-m-Y dates."""
+    start = today - timedelta(days=HOURLY_USAGE_DAYS)
+    return [
+        {"ean": ean, "start_date": f"{start:%d-%m-%Y}", "end_date": f"{today:%d-%m-%Y}"}
+        for ean in eans
+    ]
+
 
 def _prepayment_amount(user: User) -> int:
     """The termijnbedrag to price an estimation against; 0 asks for advice only."""
@@ -265,6 +297,7 @@ def _prepayment_amount(user: User) -> int:
 # functions rather than a chain of elifs, so adding an endpoint is one line.
 _PER_EAN = {
     "consumptions": lambda ean_data, value: setattr(ean_data, "consumptions", value),
+    "hourly_usage": lambda ean_data, value: setattr(ean_data, "hourly_usage", value.data),
     "meterstands": lambda ean_data, value: setattr(ean_data, "readings", value),
     "mandates": lambda ean_data, value: setattr(ean_data, "mandate", value),
 }

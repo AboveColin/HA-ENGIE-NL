@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
-from homeassistant.helpers.device_registry import DeviceInfo
+from inspect import signature
+from typing import Any
+
+from homeassistant.helpers.device_registry import DeviceInfo, DeviceRegistry
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import EanData, EngieCoordinator
+
+
+def via_device_fields(domain: str, identifier: str, device_id: str) -> dict[str, Any]:
+    """Return the device info field that links a device to its parent.
+
+    Home Assistant 2027.8 removes ``via_device``. Older versions, which this
+    integration still supports, do not accept ``via_device_id``.
+    """
+    if "via_device_id" in signature(DeviceRegistry.async_get_or_create).parameters:
+        return {"via_device_id": device_id}
+    return {"via_device": (domain, identifier)}
 
 
 class EngieAccountEntity(CoordinatorEntity[EngieCoordinator]):
@@ -73,5 +87,7 @@ class EngieEanEntity(CoordinatorEntity[EngieCoordinator]):
             manufacturer=MANUFACTURER,
             model=f"Aansluiting {label.lower()}",
             serial_number=self._ean,
-            via_device=(DOMAIN, f"account_{customer_id}"),
+            **via_device_fields(
+                DOMAIN, f"account_{customer_id}", self.coordinator.account_device_id
+            ),
         )

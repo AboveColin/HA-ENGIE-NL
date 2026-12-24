@@ -77,8 +77,14 @@
       "consumption_last_day": {
         "name": "Consumption last day"
       },
+      "consumption_this_month": {
+        "name": "Consumption this month"
+      },
       "return_last_day": {
         "name": "Return last day"
+      },
+      "return_this_month": {
+        "name": "Return this month"
       },
       "reading_gas": {
         "name": "Meter reading"

@@ -22,10 +22,12 @@ One device per connection (EAN) and one for the account.
 |---|---|---|---|
 | Elektriciteit | Meter reading normal / low | kWh | cumulative, usable in the Energy dashboard |
 | Elektriciteit | Meter reading return normal / low | kWh | teruglevering, cumulative |
-| Elektriciteit | Consumption last day, Return last day | kWh | the newest day ENGIE has; attributes hold the date and the split |
+| Elektriciteit | Consumption last day, Return last day | kWh | the last full day the smart meter reported; attributes hold the date and the split |
+| Elektriciteit | Consumption this month, Return this month | kWh | the month so far |
 | Elektriciteit | Tariff, Tariff low, Feed-in tariff | EUR/kWh | the contract's own rates, all-in |
 | Gas | Meter reading | m3 | cumulative |
-| Gas | Consumption last day | m3 | |
+| Gas | Consumption last day | m3 | the last full day the smart meter reported |
+| Gas | Consumption this month | m3 | the month so far |
 | Gas | Tariff | EUR/m3 | all-in |
 | both | Standing charge | EUR/day | vastrecht |
 | both | Product | | the supplying product, with start and end date as attributes |
