@@ -26,10 +26,11 @@ HOURLY_USAGE_DAYS = 7
 USAGE_HISTORY_DAYS = 180
 READINGS_DAYS = 60
 
-# The window asked of /api/v1/tariffs. Both dates are required (the gateway
+# How far ahead /api/v1/tariffs is asked. Both dates are required (the gateway
 # answers 422 and names them otherwise), and a tariff entry carries its own
 # date_start and date_end, so a month forward covers a contract that changes
-# mid-period without pulling in a year of history.
+# mid-period. The window starts at the first day of usage that is polled, so
+# that the cost of those hours can be calculated.
 TARIFF_WINDOW_DAYS = 31
 
 # Values of MeteringPoint.kind seen or expected. The app's model stores it as

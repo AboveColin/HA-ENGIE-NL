@@ -6,9 +6,13 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from engie_nl.generated import P4, HappyHoursResponse
+from engie_nl.generated import P4, HappyHoursResponse, MGWTariffsResponse
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.components.recorder.models import StatisticData, StatisticMeanType
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    statistics_during_period,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -18,8 +22,8 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from custom_components.engie_nl.const import DOMAIN
-from custom_components.engie_nl.statistics import async_import_hourly_usage
-from tests.conftest import CUSTOMER, EAN_E, EAN_G
+from custom_components.engie_nl.statistics import _sum_before, async_import_hourly_usage
+from tests.conftest import CUSTOMER, EAN_E
 
 SERIES = f"engie_nl:electricity_{EAN_E}_consumption"
 
@@ -93,6 +97,82 @@ async def test_no_series_for_return_without_solar_panels(
         "hour", None, {"sum"},
     )
     assert series not in rows
+
+
+SUPPLY = {
+    "ean": EAN_E, "id": "E_Totaal_Tarief_Levering", "tariff_type": "OFFPEAK", "unit_of_measure": "PER_UNIT",
+    "use_for_feed_in": "NO", "price_ex": 0.20, "tax": 0.05,
+}
+
+
+async def cost_rows(hass: HomeAssistant) -> list[tuple[float, float]]:
+    """Return the cost and the running total of each hour."""
+    await async_wait_recording_done(hass)
+    series = SERIES.replace("consumption", "cost")
+    rows = await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, dt_util.utcnow() - timedelta(days=200), None, {series},
+        "hour", None, {"state", "sum"},
+    )
+    return [(row["state"], row["sum"]) for row in rows.get(series, [])]
+
+
+async def test_the_cost_of_older_and_new_hours(
+    recorder_mock, hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock,
+    config_entry: MockConfigEntry,
+) -> None:
+    mock_client.meter.p4_readings = answers({100: 1000, 1: 2000})
+    mock_client.tariffs.get = AsyncMock(return_value=MGWTariffsResponse.from_api({"tariffs": [SUPPLY]}))
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    rows = await cost_rows(hass)
+    assert (len(rows), rows[0], rows[-1]) == (48, (0.25, 0.25), (0.5, 18.0))
+    # The older usage is read once for both series, next to the read of the poll.
+    assert mock_client.meter.p4_readings.await_count == 2
+
+    # ENGIE corrects yesterday, and the total before it stays.
+    mock_client.meter.p4_readings = answers({100: 1000, 1: 1000})
+    await config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    rows = await cost_rows(hass)
+    assert (len(rows), rows[0], rows[-1]) == (48, (0.25, 0.25), (0.25, 12.0))
+
+
+async def test_no_cost_without_a_complete_rate(
+    recorder_mock, hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock,
+    config_entry: MockConfigEntry,
+) -> None:
+    mock_client.meter.p4_readings = answers({1: 1000})
+    tax_only = {**SUPPLY, "id": "E_Tarief_Energiebelasting"}
+    mock_client.tariffs.get = AsyncMock(return_value=MGWTariffsResponse.from_api({"tariffs": [tax_only]}))
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert await cost_rows(hass) == []
+    assert await daily_change(hass) == [24.0, 24.0, 24]
+
+
+async def test_an_hour_that_arrives_late_at_the_start_of_the_window(
+    recorder_mock, hass: HomeAssistant,
+) -> None:
+    """The total before the window comes from the last row before it, not from 0."""
+    first = dt_util.start_of_local_day() - timedelta(days=5)
+    series = "engie_nl:electricity_1_cost"
+    metadata = {
+        "source": DOMAIN, "statistic_id": series, "name": "x", "unit_of_measurement": "EUR",
+        "has_sum": True, "mean_type": StatisticMeanType.NONE, "unit_class": None,
+    }
+    rows = [(0, 1.0, 1.0), (1, 1.0, 2.0), (4, 1.0, 3.0)]
+    async_add_external_statistics(hass, metadata, [
+        StatisticData(start=dt_util.as_utc(first + timedelta(hours=h)), state=state, sum=total)
+        for h, state, total in rows
+    ])
+    await async_wait_recording_done(hass)
+    assert await _sum_before(hass, series, first + timedelta(hours=1)) == 1.0
+    assert await _sum_before(hass, series, first + timedelta(hours=2)) == 2.0
+    assert await _sum_before(hass, series, first - timedelta(hours=2)) == 0
+    assert await _sum_before(hass, series, first + timedelta(days=3)) == 3.0
+    assert await _sum_before(hass, "engie_nl:other", first) is None
 
 
 @pytest.mark.parametrize(("eligible", "disabled"), [(True, False), (False, True)])
