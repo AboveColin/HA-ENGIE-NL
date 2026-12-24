@@ -9,3 +9,7 @@ pytest-homeassistant-custom-component
 # The line below is the pin to use once it is published; until then the tests
 # run against the local checkout (see the Development section in the README).
 # engie-nl==0.2.1
+
+# habluetooth 10 removed recover_adapter, which pytest-homeassistant-custom-component
+# 0.13.375 patches in a fixture that every test uses.
+habluetooth==9.0.0; python_version >= "3.14"
