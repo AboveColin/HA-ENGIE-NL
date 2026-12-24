@@ -38,7 +38,7 @@ from engie_nl import Consumption, DayAheadPrice, Register, TransactionStatus
 
 from . import EngieConfigEntry
 from .cheap_hours import PriceBlock, cheapest_block
-from .coordinator import EanData, EngieCoordinator, EngieData, TariffView
+from .coordinator import EanData, EngieCoordinator, EngieData
 from .entity import EngieAccountEntity, EngieEanEntity
 from .hourly_usage import Direction, PeriodUsage, last_full_day, month_so_far
 
@@ -157,28 +157,20 @@ def _month_attrs(data: EanData, direction: Direction) -> dict[str, Any]:
     return {"month": row.day.isoformat()[:7] if row.day else None}
 
 
-def _tariffs(data: EanData) -> TariffView | None:
-    return data.tariffs
-
-
 def _rate(data: EanData, field_name: str) -> float | None:
     view = data.tariffs
     return getattr(view, field_name) if view is not None else None
 
 
 def _tariff_attrs(data: EanData) -> dict[str, Any]:
-    """The parts ENGIE priced separately, so the sum can be checked.
-
-    The grouping that produced these fields is unverified: see
-    :class:`~custom_components.engie_nl.coordinator.TariffView`. Publishing the
-    components means a wrong grouping is visible rather than silent.
-    """
+    """The parts ENGIE priced separately, so the sum can be checked."""
     view = data.tariffs
     if view is None:
         return {}
     return {
         "entries": [
             {
+                "id": e.id,
                 "type": e.tariff_type,
                 "unit": e.unit_of_measure,
                 "feed_in": e.use_for_feed_in,
@@ -294,7 +286,7 @@ EAN_SENSORS: tuple[EanSensorDescription, ...] = (
     EanSensorDescription(
         key="tariff_normal", translation_key="tariff_normal", energy="electricity",
         native_unit_of_measurement=f"{CURRENCY_EURO}/{_KWH}", suggested_display_precision=5,
-        value_fn=lambda d: _rate(d, "any_rate"), attr_fn=_tariff_attrs,
+        value_fn=lambda d: _rate(d, "tariff"), attr_fn=_tariff_attrs,
     ),
     EanSensorDescription(
         key="tariff_low", translation_key="tariff_low", energy="electricity",
@@ -309,7 +301,7 @@ EAN_SENSORS: tuple[EanSensorDescription, ...] = (
     EanSensorDescription(
         key="tariff_gas", translation_key="tariff_gas", energy="gas",
         native_unit_of_measurement=f"{CURRENCY_EURO}/{_M3}", suggested_display_precision=5,
-        value_fn=lambda d: _rate(d, "any_rate"), attr_fn=_tariff_attrs,
+        value_fn=lambda d: _rate(d, "tariff"), attr_fn=_tariff_attrs,
     ),
     EanSensorDescription(
         key="standing_charge", translation_key="standing_charge", energy="any",

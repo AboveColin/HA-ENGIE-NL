@@ -210,12 +210,7 @@ async def test_unload(hass: HomeAssistant, mock_auth: MagicMock, mock_client: Ma
 async def test_contract_tariffs_are_grouped_per_ean(
     hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock, config_entry: MockConfigEntry
 ) -> None:
-    """The grouping of GET /api/v1/tariffs is unverified, so pin it to a fixture.
-
-    The fixture uses the signed ENGIE Opgewekt rates. If ENGIE's real response
-    groups differently, this test still passes and the live values will be
-    wrong, which is why the components are published as attributes too.
-    """
+    """Each connection gets its own rates, and the parts as attributes."""
     await _setup(hass, config_entry)
     registry = er.async_get(hass)
 

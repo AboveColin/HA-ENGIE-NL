@@ -176,13 +176,7 @@ def make_transactions() -> list[Transaction]:
 
 
 def make_tariffs() -> MGWTariffsResponse:
-    """One contract's rates in the shape /api/v1/tariffs declares.
-
-    Invented from the app's model, not copied from a response: the endpoint
-    refuses an EAN before its delivery starts, so no real body exists yet. The
-    numbers are the signed ENGIE Opgewekt rates so a wrong grouping in the
-    coordinator shows up as a wrong sensor here.
-    """
+    """One rate per connection and kind. test_tariffs.py adds up the real parts."""
     return MGWTariffsResponse.from_api(
         {
             "tariffs": [

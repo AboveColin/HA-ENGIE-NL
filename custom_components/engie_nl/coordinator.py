@@ -55,6 +55,7 @@ from .const import (
     READINGS_DAYS,
     TARIFF_WINDOW_DAYS,
 )
+from .tariffs import TariffView, tariff_view
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,34 +68,6 @@ def energy_kind(point: MeteringPoint) -> str | None:
     if kind in GAS_KINDS:
         return "gas"
     return None
-
-
-@dataclass
-class TariffView:
-    """The contract rates for one connection, read out of ``GET /api/v1/tariffs``.
-
-    **The grouping below is unverified.** The endpoint refuses an EAN the
-    customer does not supply yet, so on 2026-09-08 it could not be called on a
-    real contract; the rules come from the app's model, not from a response.
-    Each field is None when nothing matched, never a guessed number, so a wrong
-    rule shows up as an unavailable sensor rather than a wrong price.
-
-    ``price_ex`` and ``tax`` are separate on the wire, so the all-in rate is
-    their sum. ``unit_of_measure`` separates a per-unit rate from a standing
-    charge, and ``use_for_feed_in`` marks the teruglevering rate.
-    """
-
-    normal: float | None = None
-    low: float | None = None
-    single: float | None = None
-    feed_in: float | None = None
-    standing_charge: float | None = None
-    entries: list[MGWTariff] = field(default_factory=list)
-
-    @property
-    def any_rate(self) -> float | None:
-        """The rate to show when a connection has one tariff, not two."""
-        return self.single if self.single is not None else self.normal
 
 
 @dataclass
@@ -350,41 +323,14 @@ def _store(data: EngieData, name: str, result: Any) -> None:
 
 
 def _store_tariffs(data: EngieData, result: Any) -> None:
-    """Group the flat tariff list by EAN and by what each entry prices."""
+    """Work out the rates of each connection from the flat list of parts."""
     if result is None:
         return
+    entries_by_ean: dict[str, list[MGWTariff]] = {}
     for entry in result.tariffs:
-        ean_data = data.eans.get(entry.ean or "")
-        if ean_data is None:
-            continue
-        if ean_data.tariffs is None:
-            ean_data.tariffs = TariffView()
-        _apply_tariff(ean_data.tariffs, entry)
-
-
-def _apply_tariff(view: TariffView, entry: MGWTariff) -> None:
-    """Put one tariff entry on the field it prices. See TariffView for the caveat."""
-    view.entries.append(entry)
-    rate = _all_in(entry)
-    if rate is None:
-        return
-    unit = str(entry.unit_of_measure or "").upper()
-    feed_in = str(entry.use_for_feed_in or "").upper()
-    kind = str(entry.tariff_type or "").upper()
-    if unit == "DAY":
-        view.standing_charge = rate
-    elif feed_in == "YES":
-        view.feed_in = rate
-    elif kind == "OFFPEAK":
-        view.low = rate
-    elif kind == "PEAK":
-        view.normal = rate
-    elif kind == "SINGLE":
-        view.single = rate
-
-
-def _all_in(entry: MGWTariff) -> float | None:
-    """``price_ex`` plus ``tax``; None when the entry carries neither."""
-    if entry.price_ex is None and entry.tax is None:
-        return None
-    return round((entry.price_ex or 0.0) + (entry.tax or 0.0), 6)
+        entries_by_ean.setdefault(entry.ean or "", []).append(entry)
+    for ean, entries in entries_by_ean.items():
+        if (ean_data := data.eans.get(ean)) is not None:
+            ean_data.tariffs = tariff_view(
+                entries, dt_util.utcnow(), has_single_tariff=ean_data.point.single_tariff is not False
+            )

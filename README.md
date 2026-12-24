@@ -84,14 +84,22 @@ sensor is that state: it reads `has_data` from the account record, which is what
 the gateway itself checks. While it is off, the consumption, reading and tariff
 sensors have nothing to show, and the integration does not ask for them.
 
-### The tariff sensors carry a caveat
+### How the tariff sensors add up
 
-`GET /api/v1/tariffs` refuses an EAN the customer does not supply yet, so the
-rules that sort its entries into "normal", "low", "feed-in" and "standing
-charge" were read from the app's model rather than from a response. Each sensor
-is unavailable when nothing matched, never a guessed number, and the `entries`
-attribute on the Tariff sensor lists every component ENGIE sent so the total can
-be checked by hand.
+ENGIE prices each part separately, such as supply, energy tax and the grid
+operator. The sensors add up the parts that apply today, VAT included.
+
+| Sensor | What it adds up |
+|---|---|
+| Tariff, Tariff low | supply and energy tax |
+| Standing charge | the fixed supply charge and the grid operator's charge. For electricity also the reduction of the energy tax (vermindering energiebelasting), which can make it negative |
+| Feed-in tariff | the feed-in rate and energy tax, less ENGIE's feed-in costs (terugleverkosten). This is for a kWh that is netted (salderen). For the kWh left at the end of the year ENGIE pays another rate, `E_Netto_Teruglevering` in the attributes |
+
+On a dynamic contract the market price is not one of these parts. Add the
+day-ahead price to the Tariff for the full price per kWh or m3.
+
+The `entries` attribute of the Tariff sensor lists every part with its `id` and
+its period, also the parts of a period that is still to come.
 
 ENGIE receives smart-meter data once a day, so the default update interval is
 one hour. Values are what ENGIE has processed, not a live meter; for live power
