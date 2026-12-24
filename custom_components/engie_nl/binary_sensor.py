@@ -19,8 +19,10 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import EngieConfigEntry
+from .cheap_hours import is_cheap_now
 from .coordinator import EanData, EngieCoordinator, EngieData
 from .entity import EngieAccountEntity, EngieEanEntity
 
@@ -85,6 +87,7 @@ class AccountBinaryDescription(BinarySensorEntityDescription):
 
     value_fn: Callable[[EngieData], bool | None]
     attr_fn: Callable[[EngieData], dict[str, Any]] | None = None
+    needs_day_ahead: bool = False
 
 
 ACCOUNT_BINARY_SENSORS: tuple[AccountBinaryDescription, ...] = (
@@ -100,6 +103,12 @@ ACCOUNT_BINARY_SENSORS: tuple[AccountBinaryDescription, ...] = (
         # said nothing at all.
         value_fn=lambda d: None if d.outages is None else bool(d.outages),
         attr_fn=lambda d: {"titles": [o.title for o in d.outages or []]},
+    ),
+    AccountBinaryDescription(
+        key="electricity_cheap_now",
+        translation_key="electricity_cheap_now",
+        needs_day_ahead=True,
+        value_fn=lambda d: is_cheap_now(d.day_ahead.get("electricity"), dt_util.utcnow()),
     ),
 )
 
@@ -117,6 +126,7 @@ async def async_setup_entry(
     entities.extend(
         EngieAccountBinarySensor(coordinator, entry.entry_id, desc)
         for desc in ACCOUNT_BINARY_SENSORS
+        if coordinator.include_day_ahead or not desc.needs_day_ahead
     )
     async_add_entities(entities)
 

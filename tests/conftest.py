@@ -9,7 +9,7 @@ The engie_nl library is faked at its two entry points, ``OktaAuth`` and
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -46,8 +46,25 @@ TOKENS = TokenSet(access_token="okta-access", refresh_token="okta-refresh", expi
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Every test loads the custom component."""
+def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
+    """Every test loads the custom component.
+
+    The recorder has to exist before Home Assistant does, so a test that uses
+    it gets it first.
+    """
+    if "recorder_mock" in request.fixturenames:
+        request.getfixturevalue("recorder_mock")
+    request.getfixturevalue("enable_custom_integrations")
+
+
+@pytest.fixture(autouse=True)
+async def unload_entries(request: pytest.FixtureRequest) -> AsyncGenerator[None]:
+    """Stop the timers of the integration after each test."""
+    yield
+    if "hass" in request.fixturenames:
+        hass = request.getfixturevalue("hass")
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            await hass.config_entries.async_unload(entry.entry_id)
 
 
 def make_user() -> User:

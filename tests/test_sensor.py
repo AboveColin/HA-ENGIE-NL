@@ -36,8 +36,9 @@ async def test_entities_and_values(
     # electricity sensors: 4 readings + 2 last-day + 2 this-month + date + 3 tariffs + standing
     # charge + product = 14. Gas: reading + last-day + this-month + date + tariff + standing
     # charge + product = 7. Account sensors with day-ahead off: 10. Binary: 3
-    # per EAN plus 1 on the account = 7. Total 38.
-    assert len(entries) == 38
+    # per EAN plus 1 on the account = 7. One calendar.
+    # Total 39.
+    assert len(entries) == 39
 
     def state_of(unique_id: str) -> str:
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique_id)
@@ -52,7 +53,7 @@ async def test_entities_and_values(
     assert state_of(f"{EAN_E}_reading_return_low") == "1000"
     assert state_of(f"{EAN_E}_consumption_last_day") == "6.0"
     assert state_of(f"{EAN_E}_return_last_day") == "1.2"
-    assert state_of(f"{EAN_E}_consumption_this_month") == "175.0"
+    assert state_of(f"{EAN_E}_consumption_this_month") == "175.0"  # no hour of this month, so ENGIE's total
     assert state_of(f"{EAN_E}_return_this_month") == "12.0"
     assert state_of(f"{EAN_G}_consumption_this_month_gas") == "45.0"
     assert state_of(f"{EAN_E}_last_reading_date") == "2026-09-07"
@@ -367,6 +368,8 @@ async def test_every_entity_renders_its_state_and_attributes(
     assert entries
 
     for entry in entries:
+        if entry.disabled_by is not None:
+            continue
         state = hass.states.get(entry.entity_id)
         assert state is not None, f"{entry.entity_id} produced no state"
         assert state.state != "unavailable", f"{entry.entity_id} is unavailable"

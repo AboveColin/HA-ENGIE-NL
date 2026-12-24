@@ -19,9 +19,11 @@ MIN_SCAN_INTERVAL_MINUTES = 15
 # Window sizes for the per-poll reads. Two weeks of consumption covers the
 # P4 lag with room; 60 days of readings always contains the latest one.
 CONSUMPTION_DAYS = 14
-# Hourly smart-meter data. On 2026-12-24 yesterday was already complete; a week
-# leaves room for days that arrive late.
+# Hourly smart-meter data. Each poll asks for the current month and at least a
+# week, so late hours at the start of a month are still filled in.
 HOURLY_USAGE_DAYS = 7
+# The history for new statistics. The app also asks for up to six months.
+USAGE_HISTORY_DAYS = 180
 READINGS_DAYS = 60
 
 # The window asked of /api/v1/tariffs. Both dates are required (the gateway
