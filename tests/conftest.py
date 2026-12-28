@@ -200,7 +200,7 @@ def make_tariffs() -> MGWTariffsResponse:
 
 
 @pytest.fixture
-def mock_client() -> Generator[MagicMock, None, None]:
+def mock_client() -> Generator[MagicMock]:
     """A fake EngieClient whose reads return the fixtures above."""
     client = MagicMock()
     client.get_user = AsyncMock(return_value=make_user())
@@ -243,7 +243,7 @@ def mock_client() -> Generator[MagicMock, None, None]:
 
 
 @pytest.fixture
-def mock_auth() -> Generator[MagicMock, None, None]:
+def mock_auth() -> Generator[MagicMock]:
     """A fake OktaAuth that logs in for the right password and refuses the rest."""
     auth = MagicMock()
 
