@@ -6,6 +6,7 @@ import logging
 from unittest.mock import MagicMock, patch
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -346,7 +347,9 @@ async def test_reauth_updates_tokens(
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"password": "goed"})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()  # the entry loads again with the new tokens
     assert config_entry.data[CONF_TOKENS]["access_token"] == "okta-access"
+    assert config_entry.state is ConfigEntryState.LOADED
 
 
 async def test_options_flow(hass: HomeAssistant, mock_auth: MagicMock, mock_client: MagicMock, config_entry: MockConfigEntry) -> None:
